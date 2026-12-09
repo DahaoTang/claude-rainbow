@@ -46,6 +46,7 @@ LEGACY="$SUPPORT/Claude Personal Launcher.noindex"
 SELF="$BIN/claude-rainbow"
 
 UI_PORT=47390
+LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 PALETTE="red orange yellow green blue indigo violet"
 DEFAULT_COLOR="orange"
@@ -241,14 +242,34 @@ write_applet() { # path, source text, icon
   if ! /usr/bin/osacompile -o "$dir/new.app" "$dir/shortcut.applescript"; then
     rm -rf "$dir"; return 1
   fi
+  # Tell macOS's app list (which Spotlight's app results use) about the swap,
+  # so it doesn't keep an entry for the old shortcut beside the new one.
+  [ -x "$LSREG" ] && [ -d "$path" ] && "$LSREG" -u "$path" >/dev/null 2>&1
   rm -rf "$path"
   mv "$dir/new.app" "$path" || { rm -rf "$dir"; return 1; }
+  [ -x "$LSREG" ] && { "$LSREG" -u "$dir/new.app" >/dev/null 2>&1; "$LSREG" -f "$path" >/dev/null 2>&1; }
   mkdir -p "$ROOT/shortcuts" && cp "$dir/shortcut.applescript" "$kept"
   rm -rf "$dir"
   set_icon "$icon" "$path" || true
   # Ask Spotlight to read the new shortcut now rather than whenever it gets to it.
   [ -x /usr/bin/mdimport ] && /usr/bin/mdimport "$path" >/dev/null 2>&1
   return 0
+}
+
+# Clear out macOS's app list entries for Claude Rainbow's shortcuts and
+# register each existing one once. Shortcuts rebuilt by older versions could
+# leave old entries behind, which show as duplicates in Spotlight. Prints how
+# many entries it found.
+ls_tidy() {
+  local list p
+  [ -x "$LSREG" ] || { echo 0; return 0; }
+  list=$("$LSREG" -dump 2>/dev/null | sed -n "s|^path: *\($APPS/Claude [^/]*\.app\).*|\1|p")
+  [ -n "$list" ] || { echo 0; return 0; }
+  printf '%s\n' "$list" | sort -u | while IFS= read -r p; do
+    "$LSREG" -u "$p" >/dev/null 2>&1
+    [ -d "$p" ] && "$LSREG" -f "$p" >/dev/null 2>&1
+  done
+  printf '%s\n' "$list" | wc -l | tr -d ' '
 }
 
 # The "Claude Rainbow" app in ~/Applications opens the dashboard.
@@ -524,9 +545,21 @@ cmd_install() {
   for id in $(reg_ids); do
     load "$id" && make_shortcut "$id" "$P_NAME" "$P_COLOR" || say "$id: couldn't create its shortcut"
   done
+  local entries kept
+  entries=$(ls_tidy)
+  kept=$(ls -d "$APPS"/Claude\ *.app 2>/dev/null | wc -l | tr -d ' ')
+  if [ "${entries:-0}" -gt "${kept:-0}" ]; then
+    if [ $((entries - kept)) -eq 1 ]; then
+      say "Cleared an old shortcut entry from macOS's app list (it showed as a duplicate in Spotlight)."
+    else
+      say "Cleared $((entries - kept)) old shortcut entries from macOS's app list (they showed as duplicates in Spotlight)."
+    fi
+    log "cleared $((entries - kept)) stale app-list entries"
+  fi
   say "Making each account's copy of Claude..."
   cmd_sync --icons
   killall Dock 2>/dev/null
+  killall Spotlight 2>/dev/null
   log "install finished"
   say "Done."
 }
