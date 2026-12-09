@@ -14,7 +14,7 @@ export const COOKIE = "rainbow";
 /** The version this copy was built from (package.json). */
 export const VERSION = process.env.RAINBOW_VERSION ?? "dev";
 
-export const AUTHOR = { name: "Dahao Tang", url: "https://dahao.bearblog.dev/" };
+export const AUTHOR = { name: "Dahao Tang", url: "https://dahaotang.com/" };
 
 /** The write-up of how Claude Rainbow works and how it was built. */
-export const WRITEUP_URL = "https://dahao.bearblog.dev/claude-rainbow/";
+export const WRITEUP_URL = "https://dahaotang.com/claude-rainbow/";

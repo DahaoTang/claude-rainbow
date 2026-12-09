@@ -3,8 +3,8 @@
 Run up to seven Claude accounts side by side on a Mac, each with its own
 copy of the Claude desktop app, its own sign-in and its own colour in the Dock.
 
-Developed by [Dahao Tang](https://dahao.bearblog.dev/). The write-up of how it
-works and how it was built is [on my blog](https://dahao.bearblog.dev/claude-rainbow/).
+Developed by [Dahao Tang](https://dahaotang.com/). The write-up of how it
+works and how it was built is [on my blog](https://dahaotang.com/claude-rainbow/).
 Not made or supported by Anthropic; see [Credits and legal](#credits-and-legal).
 
 ## How it's put together
@@ -97,7 +97,7 @@ again to update; accounts and sign-ins are kept.
 
 ## Credits and legal
 
-Developed by [Dahao Tang](https://dahao.bearblog.dev/). © 2026 Dahao Tang.
+Developed by [Dahao Tang](https://dahaotang.com/). © 2026 Dahao Tang.
 No open-source licence has been chosen yet, so all rights are reserved.
 
 Claude Rainbow is an independent project. It is not affiliated with, endorsed
