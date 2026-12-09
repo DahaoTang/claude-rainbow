@@ -2,6 +2,7 @@ import { ArrowRight, Gauge, HardDrive, Info, Lock, RefreshCw, Search, Terminal }
 import Link from "next/link";
 
 import { RainbowMark } from "@/components/rainbow-mark";
+import { SiteFooter } from "@/components/site-footer";
 import { buttonVariants } from "@/components/ui/button";
 import { PALETTE } from "@/lib/palette";
 import { cn } from "@/lib/utils";
@@ -139,10 +140,7 @@ export function Landing() {
         </section>
       </main>
 
-      <footer className="mx-auto flex w-full max-w-[1120px] flex-wrap items-center gap-3 px-[max(4vw,16px)] py-8 text-sm text-muted-foreground">
-        <RainbowMark className="h-4 w-7" />
-        <span>Claude Rainbow is an independent project, not affiliated with Anthropic. Claude is a trademark of Anthropic.</span>
-      </footer>
+      <SiteFooter width="max-w-[1120px]" />
     </div>
   );
 }

@@ -3,7 +3,9 @@
 Run up to seven Claude accounts side by side on a Mac, each with its own
 copy of the Claude desktop app, its own sign-in and its own colour in the Dock.
 
-Not made or supported by Anthropic.
+Developed by [Dahao Tang](https://dahao.bearblog.dev/). The write-up of how it
+works and how it was built is [on my blog](https://dahao.bearblog.dev/claude-rainbow/).
+Not made or supported by Anthropic; see [Credits and legal](#credits-and-legal).
 
 ## How it's put together
 
@@ -92,3 +94,22 @@ curl -fsSL https://<your-deployment>/install.sh | bash
 
 Needs macOS, Claude in `/Applications` and Node.js 20.9 or newer. Run it
 again to update; accounts and sign-ins are kept.
+
+## Credits and legal
+
+Developed by [Dahao Tang](https://dahao.bearblog.dev/). © 2026 Dahao Tang.
+No open-source licence has been chosen yet, so all rights are reserved.
+
+Claude Rainbow is an independent project. It is not affiliated with, endorsed
+by or sponsored by Anthropic. "Claude" is a trademark of Anthropic, PBC.
+
+The coloured app icons are made on your own Mac, at install time, from the
+icon of the Claude app you already have. They are not part of this repo or the
+website, and the website's own artwork (the rainbow mark) is original.
+
+The software is provided "as is", without warranty of any kind. It copies the
+Claude app, can move sign-in folders to the Trash when you ask it to, and a
+Claude update could change how it behaves: use it at your own risk.
+
+The website has no analytics and sets no tracking cookies. The dashboard on
+your Mac listens on 127.0.0.1 only and sends nothing anywhere.

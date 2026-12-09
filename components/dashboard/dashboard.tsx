@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { RainbowMark } from "@/components/rainbow-mark";
+import { SiteFooter } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, Disconnected } from "@/lib/api";
@@ -187,79 +188,78 @@ export function Dashboard({ live }: { live: boolean }) {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1000px] px-[max(4vw,16px)] pb-12">
-      <header className="flex flex-wrap items-end gap-x-5 gap-y-3 pt-10 pb-5">
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-3 text-[clamp(28px,4vw,38px)] leading-[1.05] font-semibold tracking-tight">
-            <RainbowMark className="h-7 w-11 shrink-0" />
-            Claude Rainbow
-            {!live && <Badge variant="secondary" className="text-xs">Demo</Badge>}
-          </h1>
-          <p className="mt-1.5 text-[15px] text-muted-foreground">
-            {status.profiles.length} account{status.profiles.length === 1 ? "" : "s"} · {open} open · Claude {status.mainVersion}
+    <div className="flex min-h-dvh flex-col">
+      <div className="mx-auto w-full max-w-[1000px] flex-1 px-[max(4vw,16px)] pb-12">
+        <header className="flex flex-wrap items-end gap-x-5 gap-y-3 pt-10 pb-5">
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-3 text-[clamp(28px,4vw,38px)] leading-[1.05] font-semibold tracking-tight">
+              <RainbowMark className="h-7 w-11 shrink-0" />
+              Claude Rainbow
+              {!live && <Badge variant="secondary" className="text-xs">Demo</Badge>}
+            </h1>
+            <p className="mt-1.5 text-[15px] text-muted-foreground">
+              {status.profiles.length} account{status.profiles.length === 1 ? "" : "s"} · {open} open · Claude {status.mainVersion}
+            </p>
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || conn !== "ok"} onClick={syncAll}>
+              {busy === "sync-all" ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync all
+            </Button>
+            <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || (conn !== "ok" && conn !== "error")} onClick={repair}>
+              {busy === "repair" ? <Loader2 className="animate-spin" /> : <Wrench />} Repair
+            </Button>
+          </div>
+        </header>
+
+        {conn !== "ok" && conn !== "loading" && (
+          <div className="mb-5 rounded-xl border bg-muted/40 px-4 py-3 text-[15px]">
+            {conn === "stopped" &&
+              "Claude Rainbow has stopped (it stops by itself after 30 minutes unused). Open it again from Applications > Claude Rainbow."}
+            {conn === "not-connected" &&
+              "This tab isn’t connected to Claude Rainbow. Open it from Applications > Claude Rainbow."}
+            {conn === "error" && (
+              <>
+                Couldn’t read your accounts: <span className="text-destructive">{problem}</span>. Try{" "}
+                <button className="font-medium underline underline-offset-4" onClick={repair}>Repair</button>, or run{" "}
+                <code className="rounded bg-muted px-1 font-mono text-[13px]">claude-rainbow status</code> in Terminal to see more.
+              </>
+            )}
+          </div>
+        )}
+        {!live && (
+          <p className="mb-4 text-sm text-muted-foreground">
+            Example accounts: try opening, adding or removing one. Nothing here touches a Mac.{" "}
+            <Link href="/#install" className="font-medium text-foreground underline underline-offset-4">Install Claude Rainbow</Link> to manage yours.
           </p>
-        </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || conn !== "ok"} onClick={syncAll}>
-            {busy === "sync-all" ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync all
-          </Button>
-          <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || (conn !== "ok" && conn !== "error")} onClick={repair}>
-            {busy === "repair" ? <Loader2 className="animate-spin" /> : <Wrench />} Repair
-          </Button>
-        </div>
-      </header>
+        )}
 
-      {conn !== "ok" && conn !== "loading" && (
-        <div className="mb-5 rounded-xl border bg-muted/40 px-4 py-3 text-[15px]">
-          {conn === "stopped" &&
-            "Claude Rainbow has stopped (it stops by itself after 30 minutes unused). Open it again from Applications > Claude Rainbow."}
-          {conn === "not-connected" &&
-            "This tab isn’t connected to Claude Rainbow. Open it from Applications > Claude Rainbow."}
-          {conn === "error" && (
-            <>
-              Couldn’t read your accounts: <span className="text-destructive">{problem}</span>. Try{" "}
-              <button className="font-medium underline underline-offset-4" onClick={repair}>Repair</button>, or run{" "}
-              <code className="rounded bg-muted px-1 font-mono text-[13px]">claude-rainbow status</code> in Terminal to see more.
-            </>
-          )}
+        <Shelf accounts={status.profiles} selected={selected} onSelect={setSelected} iconSrc={iconSrc} />
+
+        <div className="mt-5">
+          <AccountPanel
+            key={`${selected}-${account?.id ?? "new"}`}
+            color={selected}
+            account={account}
+            mainVersion={status.mainVersion}
+            takenNames={status.profiles.map((p) => p.name)}
+            busy={busy}
+            iconSrc={account ? iconSrc?.(selected) : undefined}
+            {...actions}
+          />
         </div>
-      )}
-      {!live && (
-        <p className="mb-4 text-sm text-muted-foreground">
-          Example accounts: try opening, adding or removing one. Nothing here touches a Mac.{" "}
-          <Link href="/#install" className="font-medium text-foreground underline underline-offset-4">Install Claude Rainbow</Link> to manage yours.
-        </p>
-      )}
 
-      <Shelf accounts={status.profiles} selected={selected} onSelect={setSelected} iconSrc={iconSrc} />
-
-      <div className="mt-5">
-        <AccountPanel
-          key={`${selected}-${account?.id ?? "new"}`}
-          color={selected}
-          account={account}
-          mainVersion={status.mainVersion}
-          takenNames={status.profiles.map((p) => p.name)}
-          busy={busy}
-          iconSrc={account ? iconSrc?.(selected) : undefined}
-          {...actions}
-        />
+        <Activity lines={log} />
       </div>
 
-      <Activity lines={log} />
-
-      <footer className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span>Not made or supported by Anthropic.</span>
+      <SiteFooter width="max-w-[1000px]">
         {live ? (
-          <>
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={stop} disabled={conn !== "ok"}>
-              <Power /> Stop Claude Rainbow
-            </Button>
-          </>
+          <Button variant="ghost" size="sm" onClick={stop} disabled={conn !== "ok"}>
+            <Power /> Stop Claude Rainbow
+          </Button>
         ) : (
-          <Link href="/" className="underline underline-offset-4">About Claude Rainbow</Link>
+          <Link href="/" className="underline-offset-4 hover:text-foreground hover:underline">About Claude Rainbow</Link>
         )}
-      </footer>
+      </SiteFooter>
     </div>
   );
 }
