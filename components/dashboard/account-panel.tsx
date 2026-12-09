@@ -60,6 +60,7 @@ function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, on
   const [keepData, setKeepData] = useState(true);
   const c = colorOf(color);
   const working = busy !== null;
+  const noCopy = !account.engineVersion || account.engineVersion === "0";
   const spin = (what: string) => (busy === `${what}:${account.id}` ? <Loader2 className="animate-spin" /> : null);
 
   return (
@@ -73,8 +74,12 @@ function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, on
       <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-1.5 text-[15px] sm:grid-cols-[max-content_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Runs from</dt>
         <dd className="break-words">
-          {account.builtin ? "The main Claude app" : `Its own copy, version ${account.engineVersion || "not made yet"}`}
-          {account.needsSync && (
+          {account.builtin
+            ? "The main Claude app"
+            : noCopy
+              ? "Its own copy of Claude, made the next time it opens"
+              : `Its own copy, version ${account.engineVersion}`}
+          {account.needsSync && !noCopy && (
             <Badge variant="secondary" className="ml-2 align-middle">
               Claude {mainVersion} is out, syncs on next open
             </Badge>

@@ -44,3 +44,4 @@ next-env.d.ts
 /.next-mac/
 /build/
 /public/download/
+/mac/claude-rainbow-mac.tar.gz

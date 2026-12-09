@@ -60,15 +60,19 @@ log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
+# A JSON string: control characters dropped, backslashes and quotes escaped.
 json_str() {
-  local s="$1"
-  s=${s//\\/\\\\}
-  s=${s//\"/\\\"}
-  printf '"%s"' "$s"
+  printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 
+# An app's version, or 0. PlistBuddy prints some errors on stdout (such as
+# "File Doesn't Exist, Will Create"), so check first and keep only version
+# characters.
 version() {
-  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || echo 0
+  local plist="$1/Contents/Info.plist" v
+  [ -f "$plist" ] || { echo 0; return; }
+  v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null | head -n 1 | tr -cd '0-9A-Za-z.+-')
+  echo "${v:-0}"
 }
 
 # Succeeds if version $1 is newer than version $2.
@@ -261,7 +265,7 @@ cmd_status() {
     else
       printf '%-12s %-14s %-8s %-8s %s\n' "$id" "$P_NAME" "$P_COLOR" \
         "$([ -n "$pid" ] && echo open || echo closed)" \
-        "$([ "$id" = work ] && echo "main app $main_ver" || { [ "$needs" = true ] && echo "needs sync ($copy_ver)" || echo "$copy_ver"; })"
+        "$([ "$id" = work ] && echo "main app $main_ver" || { [ "$copy_ver" = 0 ] && echo "made on next open" || { [ "$needs" = true ] && echo "needs sync ($copy_ver)" || echo "$copy_ver"; }; })"
     fi
   done
   if [ $json = 1 ]; then

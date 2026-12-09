@@ -16,7 +16,7 @@ import { AccountPanel } from "./account-panel";
 import { Activity, type LogLine } from "./activity";
 import { Shelf } from "./shelf";
 
-type Conn = "ok" | "loading" | "not-connected" | "stopped";
+type Conn = "ok" | "loading" | "not-connected" | "stopped" | "error";
 
 function stamp() {
   const d = new Date();
@@ -34,6 +34,7 @@ export function Dashboard({ live }: { live: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<LogLine[]>([]);
   const [iconRev, setIconRev] = useState(0);
+  const [problem, setProblem] = useState("");
   const polling = useRef(false);
 
   const note = useCallback((text: string, bad = false) => {
@@ -50,6 +51,11 @@ export function Dashboard({ live }: { live: boolean }) {
       if (Array.isArray(s.profiles)) {
         setStatus(s);
         setConn("ok");
+        setProblem("");
+      } else {
+        const failed = s as unknown as Partial<CliResult>;
+        setConn("error");
+        setProblem(failed.stderr || "The claude-rainbow command didn’t answer.");
       }
     } catch (e) {
       if (e instanceof Disconnected) setConn(e.message as Conn);
@@ -193,7 +199,7 @@ export function Dashboard({ live }: { live: boolean }) {
           <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || conn !== "ok"} onClick={syncAll}>
             {busy === "sync-all" ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync all
           </Button>
-          <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || conn !== "ok"} onClick={repair}>
+          <Button variant="outline" size="lg" className="h-10 px-3.5" disabled={!!busy || (conn !== "ok" && conn !== "error")} onClick={repair}>
             {busy === "repair" ? <Loader2 className="animate-spin" /> : <Wrench />} Repair
           </Button>
         </div>
@@ -201,9 +207,17 @@ export function Dashboard({ live }: { live: boolean }) {
 
       {conn !== "ok" && conn !== "loading" && (
         <div className="mb-5 rounded-xl border bg-muted/40 px-4 py-3 text-[15px]">
-          {conn === "stopped"
-            ? "Claude Rainbow has stopped (it stops by itself after 30 minutes unused). Open it again from Applications > Claude Rainbow."
-            : "This tab isn’t connected to Claude Rainbow. Open it from Applications > Claude Rainbow."}
+          {conn === "stopped" &&
+            "Claude Rainbow has stopped (it stops by itself after 30 minutes unused). Open it again from Applications > Claude Rainbow."}
+          {conn === "not-connected" &&
+            "This tab isn’t connected to Claude Rainbow. Open it from Applications > Claude Rainbow."}
+          {conn === "error" && (
+            <>
+              Couldn’t read your accounts: <span className="text-destructive">{problem}</span>. Try{" "}
+              <button className="font-medium underline underline-offset-4" onClick={repair}>Repair</button>, or run{" "}
+              <code className="rounded bg-muted px-1 font-mono text-[13px]">claude-rainbow status</code> in Terminal to see more.
+            </>
+          )}
         </div>
       )}
       {!live && (

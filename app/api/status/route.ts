@@ -8,6 +8,9 @@ export async function GET(request: Request) {
   try {
     return Response.json(JSON.parse(result.stdout), { headers: { "cache-control": "no-store" } });
   } catch {
-    return Response.json({ ok: false, stdout: result.stdout, stderr: "Couldn't read the account list" }, { status: 500 });
+    return Response.json(
+      { ok: false, stdout: result.stdout.slice(0, 2000), stderr: "the account list came back garbled" },
+      { status: 500 },
+    );
   }
 }
