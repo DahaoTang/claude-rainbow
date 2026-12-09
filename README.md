@@ -1,36 +1,93 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Claude Rainbow
 
-## Getting Started
+Run up to seven Claude accounts side by side on a Mac, each with its own
+copy of the Claude desktop app, its own sign-in and its own colour in the Dock.
 
-First, run the development server:
+Not made or supported by Anthropic.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## How it's put together
+
+One Next.js app (App Router, Tailwind, shadcn/ui) that runs in two places:
+
+| Where | What it is | Built with |
+| --- | --- | --- |
+| Vercel | Landing page, `/install.sh`, the Mac bundle download, a demo dashboard | `next build` |
+| Your Mac | The real dashboard at `http://127.0.0.1:47390`, managing accounts | `RAINBOW_BUNDLE=1 NEXT_PUBLIC_RAINBOW_LOCAL=1`, standalone output |
+
+`npm run build` does both: `scripts/build-mac-bundle.mjs` builds the Mac copy
+into `.next-mac/` and packs it with the `mac/` scripts into
+`public/download/claude-rainbow-mac.tar.gz`, then the normal build runs. Every
+Vercel deployment therefore serves an installer and bundle that match.
+
+Management is **local only**. Nothing about your accounts reaches the website,
+and the website's API routes return 404.
+
+### On the Mac
+
+Everything lives in `~/Library/Application Support/Claude Rainbow.noindex/`
+(`.noindex` keeps the copies of Claude out of Spotlight):
+
+```
+bin/claude-rainbow   the command that does the work (bash)
+bin/seticon.js       sets Finder/Dock icons (JXA)
+bin/make-icons.mjs   recolours your Claude app's own icon into seven colours
+app/                 the dashboard (Next.js standalone server)
+icons/               red … violet + rainbow.png
+engines/<id>/        each account's copy of Claude (an APFS clone)
+profiles.tsv         id, name, colour, sign-in folder
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Shortcuts in `~/Applications`: **Claude Rainbow** (opens the dashboard),
+**Claude Work** (the normal app) and **Claude &lt;Name&gt;** per account.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Each account other than Work runs from its own clone of `/Applications/Claude.app`
+with `--user-data-dir` pointing at `~/Library/Application Support/Claude-<Name>`.
+Opening an account refreshes its clone first if Claude has updated, and puts its
+icon back if an update removed it.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### The command
 
-## Learn More
+```
+claude-rainbow status [--json]
+claude-rainbow add <Name> <colour>        # red orange yellow green blue indigo violet
+claude-rainbow open|quit|sync <id>
+claude-rainbow remove <id> [--keep-data]  # files go to the Trash
+claude-rainbow sync [--icons]
+claude-rainbow install                    # rebuild shortcuts, copies and icons
+claude-rainbow ui [stop]                  # open or stop the dashboard
+```
 
-To learn more about Next.js, take a look at the following resources:
+### Local dashboard security
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Listens on 127.0.0.1 only; requests for any other `Host` are refused
+  (stops DNS rebinding).
+- `claude-rainbow ui` starts the server with a random session key and opens
+  `/connect?t=<key>`, which swaps it for an `HttpOnly; SameSite=Strict` cookie.
+- Every API call needs that cookie; changes also need the `x-rainbow: 1`
+  header and a same-origin `Origin`, so other websites can't drive it.
+- Commands run with `execFile` (no shell), and names, ids and colours are
+  validated on both sides.
+- The server stops itself after 30 minutes without use.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Development
 
-## Deploy on Vercel
+```bash
+npm install
+npm run dev          # demo dashboard + landing page
+npm run build        # Mac bundle + website
+npm run build:mac    # just the Mac bundle
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deploying
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Import the repo on Vercel with the defaults (framework: Next.js, build
+command: `npm run build`). No environment variables are needed.
+
+## Installing
+
+```bash
+curl -fsSL https://<your-deployment>/install.sh | bash
+```
+
+Needs macOS, Claude in `/Applications` and Node.js 20.9 or newer. Run it
+again to update; accounts and sign-ins are kept.

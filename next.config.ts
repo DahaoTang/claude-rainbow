@@ -1,9 +1,22 @@
 import type { NextConfig } from "next";
 
+// RAINBOW_BUNDLE=1 builds the copy that runs on your Mac: a standalone server
+// in its own folder, so it doesn't clash with the normal build Vercel deploys.
+const macBundle = process.env.RAINBOW_BUNDLE === "1";
+
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
+  images: { unoptimized: true },
+  outputFileTracingIncludes: {
+    "/install.sh": ["./mac/install.sh"],
+  },
+  // Images aren't optimised (there's nothing to optimise), so the
+  // platform-specific image libraries never load: keep them out of the bundle.
+  outputFileTracingExcludes: {
+    "*": ["node_modules/@img/**", "node_modules/sharp/**"],
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +25,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  ...(macBundle ? { output: "standalone" as const, distDir: ".next-mac" } : {}),
 };
 
 export default nextConfig;

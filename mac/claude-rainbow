@@ -1,0 +1,498 @@
+#!/bin/bash
+# claude-rainbow: run several Claude accounts side by side on one Mac, each
+# with its own colour in the Dock.
+#
+#   Work      the normal Claude app (/Applications/Claude.app), orange
+#   others    each runs from its own copy of Claude with a recoloured icon and
+#             its own sign-in folder; a shortcut "Claude <Name>" in
+#             ~/Applications opens it
+#
+# Copies are APFS clones of /Applications/Claude.app, so they take almost no
+# disk space. Whenever an account is opened while it is closed, its copy is
+# refreshed if Claude has been updated, and its icon is put back if it is
+# missing.
+#
+# Commands:
+#   claude-rainbow status [--json]          list accounts
+#   claude-rainbow colors                   which colours are free
+#   claude-rainbow add <Name> <colour>      add an account (e.g. add Lab green)
+#   claude-rainbow remove <id> [--keep-data] [--no-trash]
+#                                           remove an account; its files go to
+#                                           the Trash (--no-trash only prints them)
+#   claude-rainbow open <id>                open an account (or bring it forward)
+#   claude-rainbow quit <id>                quit an account
+#   claude-rainbow sync [<id>] [--icons]    refresh copies that are out of date
+#   claude-rainbow install                  (re)build shortcuts, copies and icons
+#   claude-rainbow ui [stop]                open the dashboard (starts the local
+#                                           manager on 127.0.0.1 if needed)
+#
+# Not made or supported by Anthropic.
+
+# (No "set -u": macOS ships bash 3.2, which mishandles it with arrays.)
+
+MAIN="/Applications/Claude.app"
+SUPPORT="$HOME/Library/Application Support"
+ROOT="$SUPPORT/Claude Rainbow.noindex"
+BIN="$ROOT/bin"
+ICONS="$ROOT/icons"
+ENGINES="$ROOT/engines"
+REG="$ROOT/profiles.tsv"
+LOG="$ROOT/rainbow.log"
+APPS="$HOME/Applications"
+LEGACY="$SUPPORT/Claude Personal Launcher.noindex"
+SELF="$BIN/claude-rainbow"
+
+UI_PORT=47390
+
+PALETTE="red orange yellow green blue indigo violet"
+WORK_COLOR="orange"
+
+# ---------------------------------------------------------------- helpers
+
+say() { echo "$*"; }
+die() { echo "claude-rainbow: $*" >&2; exit 1; }
+
+log() {
+  mkdir -p "$ROOT"
+  if [ -f "$LOG" ] && [ "$(wc -c < "$LOG" | tr -d ' ')" -gt 200000 ]; then
+    tail -n 500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  fi
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+}
+
+json_str() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '"%s"' "$s"
+}
+
+version() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || echo 0
+}
+
+# Succeeds if version $1 is newer than version $2.
+newer() {
+  local a b i x y n
+  IFS=. read -r -a a <<< "$1"
+  IFS=. read -r -a b <<< "$2"
+  n=${#a[@]}; [ ${#b[@]} -gt "$n" ] && n=${#b[@]}
+  for ((i = 0; i < n; i++)); do
+    x=${a[i]:-0}; y=${b[i]:-0}
+    x=${x//[^0-9]/}; y=${y//[^0-9]/}
+    x=$((10#${x:-0})); y=$((10#${y:-0}))
+    [ "$x" -gt "$y" ] && return 0
+    [ "$x" -lt "$y" ] && return 1
+  done
+  return 1
+}
+
+in_palette() { case " $PALETTE " in *" $1 "*) return 0 ;; esac; return 1; }
+
+# ---------------------------------------------------------------- registry
+# profiles.tsv: id <TAB> name <TAB> colour <TAB> sign-in folder
+# Work is built in and not stored.
+
+reg_ids() { [ -f "$REG" ] && cut -f1 "$REG"; }
+
+# Loads a profile into P_ID P_NAME P_COLOR P_DATA. Fails if unknown.
+load() {
+  if [ "$1" = "work" ]; then
+    P_ID=work; P_NAME=Work; P_COLOR=$WORK_COLOR; P_DATA=""
+    return 0
+  fi
+  [ -f "$REG" ] || return 1
+  local line
+  line=$(awk -F '\t' -v id="$1" '$1 == id { print; exit }' "$REG")
+  [ -n "$line" ] || return 1
+  IFS=$'\t' read -r P_ID P_NAME P_COLOR P_DATA <<< "$line"
+}
+
+reg_add() {
+  mkdir -p "$ROOT"
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$REG"
+}
+
+reg_remove() {
+  [ -f "$REG" ] || return 0
+  awk -F '\t' -v id="$1" '$1 != id' "$REG" > "$REG.tmp" && mv "$REG.tmp" "$REG"
+}
+
+color_owner() {
+  [ "$1" = "$WORK_COLOR" ] && { echo work; return; }
+  [ -f "$REG" ] && awk -F '\t' -v c="$1" '$3 == c { print $1; exit }' "$REG"
+}
+
+engine_of() { echo "$ENGINES/$1/Claude.app"; }
+shortcut_of() { echo "$APPS/Claude $1.app"; }
+
+# ---------------------------------------------------------------- processes
+
+# PID of the main Claude process using a sign-in folder ("" = Work's default).
+main_pid() {
+  ps -axww -o pid=,command= | awk -v d="$1" '
+    {
+      line = $0 " "
+      if (index(line, "/Contents/MacOS/Claude ") == 0 || index(line, "--type=") > 0) next
+      if (d == "") { if (index(line, "--user-data-dir=") == 0) { print $1; exit } }
+      else if (index(line, "--user-data-dir=" d " ") > 0) { print $1; exit }
+    }'
+}
+
+running() { [ -n "$(main_pid "$1")" ]; }
+
+# ---------------------------------------------------------------- icons, copies, shortcuts
+
+set_icon() { # image target
+  [ -f "$1" ] || return 1
+  /usr/bin/osascript -l JavaScript "$BIN/seticon.js" "$1" "$2" >/dev/null 2>&1 || return 1
+  touch "$2"
+}
+
+has_icon() { [ -e "$1/Icon"$'\r' ]; }
+
+# Replace a profile's copy with a fresh clone of the main app. The old copy is
+# only moved aside once the new one is complete.
+refresh_engine() {
+  local id="$1" dir="$ENGINES/$1" engine new old
+  engine="$dir/Claude.app"; new="$dir/Claude-new.app"; old="$dir/old-$(date +%s).app"
+  mkdir -p "$dir"
+  rm -rf "$new"
+  if ! /bin/cp -Rc "$MAIN" "$new" 2>/dev/null; then
+    rm -rf "$new"
+    /usr/bin/ditto "$MAIN" "$new" || { rm -rf "$new"; return 1; }
+  fi
+  if [ -d "$engine" ]; then
+    mv "$engine" "$old" || { rm -rf "$new"; return 1; }
+  fi
+  mv "$new" "$engine" || return 1
+  rm -rf "$old" 2>/dev/null
+  return 0
+}
+
+# Bring one profile's copy up to date (only while it is closed).
+# Prints one line saying what happened. $2 = "--icons" re-applies the icon.
+sync_one() {
+  local id="$1" force="$2" engine main_ver copy_ver did=""
+  load "$id" || { echo "$id: no such account"; return 1; }
+  [ "$id" = "work" ] && { echo "work: uses the main Claude app, nothing to sync"; return 0; }
+  if running "$P_DATA"; then
+    echo "$id: open, will sync next time it's opened"
+    return 0
+  fi
+  engine=$(engine_of "$id")
+  for old in "$ENGINES/$id"/old-*.app "$ENGINES/$id"/Claude-new.app; do
+    [ -e "$old" ] && rm -rf "$old" 2>/dev/null
+  done
+  main_ver=$(version "$MAIN"); copy_ver=$(version "$engine")
+  if [ ! -d "$engine" ] || newer "$main_ver" "$copy_ver"; then
+    log "$id: refreshing copy ${copy_ver} -> ${main_ver}"
+    if refresh_engine "$id"; then did="updated to $main_ver"; else
+      log "$id: refresh failed"; echo "$id: couldn't refresh its copy of Claude"; return 1
+    fi
+  fi
+  if [ -d "$engine" ] && { [ "$force" = "--icons" ] || ! has_icon "$engine"; }; then
+    if set_icon "$ICONS/$P_COLOR.png" "$engine"; then
+      log "$id: $P_COLOR icon applied"; did="${did:+$did, }icon set"
+    else
+      log "$id: couldn't apply icon"
+      echo "$id: macOS didn't allow the $P_COLOR icon on its copy (see Privacy & Security > App Management)"
+      return 1
+    fi
+  fi
+  echo "$id: ${did:-up to date}"
+}
+
+# The "Claude Rainbow" app in ~/Applications opens the dashboard.
+make_ui_shortcut() {
+  local path="$APPS/Claude Rainbow.app"
+  rm -rf "$path"
+  /usr/bin/osacompile -o "$path" \
+    -e "do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" ui\"" || return 1
+  set_icon "$ICONS/rainbow.png" "$path" || true
+}
+
+make_shortcut() { # id name colour
+  local path
+  path=$(shortcut_of "$2")
+  mkdir -p "$APPS"
+  rm -rf "$path"
+  /usr/bin/osacompile -o "$path" \
+    -e "do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" open $1\"" || return 1
+  set_icon "$ICONS/$3.png" "$path" || true
+}
+
+# ---------------------------------------------------------------- commands
+
+cmd_status() {
+  local json=0 id ids engine main_ver copy_ver pid needs
+  [ "$1" = "--json" ] && json=1
+  main_ver=$(version "$MAIN")
+  ids="work $(reg_ids | tr '\n' ' ')"
+  if [ $json = 1 ]; then
+    printf '{"mainVersion":%s,"mainPath":%s,"root":%s,"profiles":[' \
+      "$(json_str "$main_ver")" "$(json_str "$MAIN")" "$(json_str "$ROOT")"
+  else
+    printf '%-12s %-14s %-8s %-8s %s\n' ID NAME COLOUR STATE "COPY"
+  fi
+  local first=1
+  for id in $ids; do
+    load "$id" || continue
+    pid=$(main_pid "$P_DATA")
+    if [ "$id" = work ]; then
+      engine="$MAIN"; copy_ver="$main_ver"; needs=false
+    else
+      engine=$(engine_of "$id"); copy_ver=$(version "$engine")
+      if [ ! -d "$engine" ] || newer "$main_ver" "$copy_ver"; then needs=true; else needs=false; fi
+    fi
+    if [ $json = 1 ]; then
+      [ $first = 1 ] || printf ','
+      first=0
+      printf '{"id":%s,"name":%s,"color":%s,"dataDir":%s,"builtin":%s,"running":%s,"pid":%s,' \
+        "$(json_str "$id")" "$(json_str "$P_NAME")" "$(json_str "$P_COLOR")" \
+        "$(json_str "${P_DATA:-$SUPPORT/Claude}")" \
+        "$([ "$id" = work ] && echo true || echo false)" \
+        "$([ -n "$pid" ] && echo true || echo false)" "${pid:-null}"
+      printf '"enginePath":%s,"engineVersion":%s,"needsSync":%s,"hasIcon":%s,"shortcut":%s,"hasShortcut":%s}' \
+        "$(json_str "$engine")" "$(json_str "$copy_ver")" "$needs" \
+        "$([ "$id" = work ] || has_icon "$engine" && echo true || echo false)" \
+        "$(json_str "$(shortcut_of "$P_NAME")")" \
+        "$([ -d "$(shortcut_of "$P_NAME")" ] && echo true || echo false)"
+    else
+      printf '%-12s %-14s %-8s %-8s %s\n' "$id" "$P_NAME" "$P_COLOR" \
+        "$([ -n "$pid" ] && echo open || echo closed)" \
+        "$([ "$id" = work ] && echo "main app $main_ver" || { [ "$needs" = true ] && echo "needs sync ($copy_ver)" || echo "$copy_ver"; })"
+    fi
+  done
+  if [ $json = 1 ]; then
+    printf '],"free":['
+    first=1
+    for c in $PALETTE; do
+      [ -n "$(color_owner "$c")" ] && continue
+      [ $first = 1 ] || printf ','
+      first=0; json_str "$c"
+    done
+    printf ']}\n'
+  fi
+}
+
+cmd_colors() {
+  local c o
+  for c in $PALETTE; do
+    o=$(color_owner "$c")
+    printf '%-8s %s\n' "$c" "${o:-free}"
+  done
+}
+
+cmd_add() {
+  local name="$1" color="$2" id data
+  [ -n "$name" ] && [ -n "$color" ] || die "usage: claude-rainbow add <Name> <colour>"
+  [ -d "$MAIN" ] || die "can't find Claude in /Applications"
+  echo "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 -]{0,19}$' \
+    || die "names can use letters, numbers, spaces and hyphens (up to 20 characters)"
+  id=$(echo "$name" | tr 'A-Z ' 'a-z-')
+  case "$id" in work|rainbow) die "\"$name\" is reserved, pick another name" ;; esac
+  load "$id" && die "there's already an account called $name"
+  in_palette "$color" || die "colour must be one of: $PALETTE"
+  [ -z "$(color_owner "$color")" ] || die "$color is already used by $(color_owner "$color")"
+  data="$SUPPORT/Claude-$(echo "$name" | tr ' ' '-')"
+  mkdir -p "$ROOT" "$ENGINES"
+  reg_add "$id" "$name" "$color" "$data"
+  log "added $id ($name, $color, $data)"
+  make_shortcut "$id" "$name" "$color" || die "couldn't create the Claude $name shortcut"
+  sync_one "$id"
+  [ -d "$data" ] && say "Reusing the existing sign-in folder for $name."
+  say "Added $name ($color). Open it with Spotlight: \"Claude $name\"."
+}
+
+trash() { # path
+  /usr/bin/osascript -e 'on run argv' \
+    -e 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)' \
+    -e 'end run' "$1" >/dev/null 2>&1
+}
+
+cmd_remove() {
+  local id="$1" keep=0 notrash=0 a paths p
+  shift
+  for a in "$@"; do
+    case "$a" in --keep-data) keep=1 ;; --no-trash) notrash=1 ;; esac
+  done
+  [ -n "$id" ] || die "usage: claude-rainbow remove <id> [--keep-data] [--no-trash]"
+  [ "$id" = work ] && die "Work is the main Claude app and can't be removed"
+  load "$id" || die "no account called $id"
+  running "$P_DATA" && die "$P_NAME is open, quit it first"
+  paths="$(shortcut_of "$P_NAME")"$'\n'"$ENGINES/$id"
+  [ $keep = 1 ] || paths="$paths"$'\n'"$P_DATA"
+  reg_remove "$id"
+  log "removed $id (keep data: $keep)"
+  while IFS= read -r p; do
+    [ -e "$p" ] || continue
+    if [ $notrash = 1 ]; then
+      printf 'TRASH\t%s\n' "$p"
+    elif trash "$p"; then
+      say "Moved to the Trash: $p"
+    else
+      say "Couldn't move to the Trash (do it in Finder): $p"
+    fi
+  done <<< "$paths"
+  say "Removed $P_NAME."
+}
+
+cmd_open() {
+  local id="$1" engine
+  [ -d "$LEGACY" ] && migrate_legacy >/dev/null
+  load "$id" || die "no account called $id"
+  if [ "$id" = work ]; then
+    /usr/bin/open -n -a "$MAIN"
+    return 0
+  fi
+  running "$P_DATA" || sync_one "$id" >/dev/null
+  engine=$(engine_of "$id")
+  if [ -d "$engine" ]; then
+    /usr/bin/open -n "$engine" --args --user-data-dir="$P_DATA"
+  else
+    /usr/bin/open -n -a "$MAIN" --args --user-data-dir="$P_DATA"
+  fi
+}
+
+cmd_quit() {
+  local id="$1" pid
+  load "$id" || die "no account called $id"
+  pid=$(main_pid "$P_DATA")
+  [ -n "$pid" ] || { say "$P_NAME isn't open."; return 0; }
+  kill -TERM "$pid" && say "Quitting $P_NAME."
+}
+
+cmd_sync() {
+  local target="" force="" a id rc=0
+  [ -d "$LEGACY" ] && migrate_legacy >/dev/null
+  for a in "$@"; do
+    case "$a" in --icons) force=--icons ;; *) target="$a" ;; esac
+  done
+  if [ -n "$target" ]; then
+    sync_one "$target" "$force" || rc=1
+  else
+    for id in $(reg_ids); do sync_one "$id" "$force" || rc=1; done
+  fi
+  return $rc
+}
+
+# Move the one-account setup from before (Claude Personal Launcher) into this one.
+migrate_legacy() {
+  local data="$SUPPORT/Claude-Personal"
+  if [ -d "$data" ] && ! load personal; then
+    if [ -z "$(color_owner blue)" ]; then
+      reg_add personal Personal blue "$data"
+    else
+      reg_add personal Personal "$(for c in $PALETTE; do [ -z "$(color_owner "$c")" ] && { echo "$c"; break; }; done)" "$data"
+    fi
+    log "registered existing Personal account"
+    say "Found your Personal account and kept its sign-in."
+  fi
+  if [ -d "$LEGACY" ] && ! running "$data"; then
+    if [ -d "$LEGACY/Claude.app" ] && [ ! -d "$(engine_of personal)" ]; then
+      mkdir -p "$ENGINES/personal"
+      mv "$LEGACY/Claude.app" "$(engine_of personal)" 2>/dev/null && log "moved Personal's copy from the old setup"
+    fi
+    [ -d "$LEGACY/Claude.app" ] || rm -rf "$LEGACY"
+  fi
+}
+
+cmd_install() {
+  local id
+  [ -d "$MAIN" ] || die "can't find Claude in /Applications"
+  [ -f "$BIN/seticon.js" ] || die "missing $BIN/seticon.js, run install.sh from the setup folder"
+  mkdir -p "$ROOT" "$ENGINES"
+  touch "$REG"
+  migrate_legacy
+  say "Building shortcuts..."
+  if [ -f "$ROOT/app/server.js" ]; then
+    make_ui_shortcut || say "couldn't create the Claude Rainbow shortcut"
+  fi
+  make_shortcut work Work "$WORK_COLOR" || die "couldn't create the Claude Work shortcut"
+  for id in $(reg_ids); do
+    load "$id" && make_shortcut "$id" "$P_NAME" "$P_COLOR" || say "$id: couldn't create its shortcut"
+  done
+  say "Making each account's copy of Claude..."
+  cmd_sync --icons
+  killall Dock 2>/dev/null
+  log "install finished"
+  say "Done."
+}
+
+ui_health() { /usr/bin/curl -fsS --max-time 1 "http://127.0.0.1:$UI_PORT/api/health" 2>/dev/null; }
+ui_up() { ui_health | grep -q claude-rainbow; }
+
+# Fingerprint of the saved session key, as /api/health reports it.
+token_session() {
+  [ -s "$ROOT/ui.token" ] || return 0
+  printf '%s' "$(cat "$ROOT/ui.token")" | /usr/bin/openssl dgst -sha256 | sed 's/.*= //' | cut -c1-16
+}
+
+# Stop our dashboard server: by its saved pid, then by whatever Claude Rainbow
+# server still holds the port.
+ui_kill() {
+  local pid i lsof
+  pid=$(cat "$ROOT/ui.pid" 2>/dev/null)
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  rm -f "$ROOT/ui.pid"
+  for i in $(seq 1 20); do ui_up || return 0; sleep 0.25; done
+  /usr/bin/pkill -f "$ROOT/app/server.js" 2>/dev/null
+  for i in $(seq 1 20); do ui_up || return 0; sleep 0.25; done
+  for lsof in /usr/sbin/lsof /usr/bin/lsof; do
+    [ -x "$lsof" ] || continue
+    for pid in $("$lsof" -ti "tcp:$UI_PORT" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null; done
+    break
+  done
+  for i in $(seq 1 20); do ui_up || return 0; sleep 0.25; done
+  return 1
+}
+
+cmd_ui() {
+  local node token pid i
+  if [ "${1:-}" = stop ]; then
+    ui_up && ui_kill
+    return 0
+  fi
+  [ -f "$ROOT/app/server.js" ] || die "the dashboard isn't installed, run the installer again"
+  # A dashboard from an earlier run that we don't hold the key for: restart it.
+  local running_fp saved_fp
+  running_fp=$(ui_health | sed -n 's/.*"session":"\([0-9a-f]*\)".*/\1/p')
+  saved_fp=$(token_session)
+  if ui_up && { [ -z "$saved_fp" ] || [ "$running_fp" != "$saved_fp" ]; }; then
+    ui_kill || die "an older dashboard is still running on port $UI_PORT; it stops by itself within 30 minutes, or quit next-server in Activity Monitor"
+  fi
+  if ! ui_up; then
+    node=$(cat "$ROOT/node-path" 2>/dev/null)
+    [ -x "$node" ] || die "can't find Node.js (install it with: brew install node), then run the installer again"
+    [ -f "$ROOT/ui.log" ] && [ "$(wc -c < "$ROOT/ui.log" | tr -d ' ')" -gt 1000000 ] && : > "$ROOT/ui.log"
+    token=$(/usr/bin/openssl rand -hex 24) || die "couldn't make a session key"
+    ( umask 077; echo "$token" > "$ROOT/ui.token" )
+    (
+      cd "$ROOT/app" || exit 1
+      PORT=$UI_PORT HOSTNAME=127.0.0.1 NODE_ENV=production NEXT_PUBLIC_RAINBOW_LOCAL=1 \
+        RAINBOW_ROOT="$ROOT" RAINBOW_TOKEN="$token" \
+        nohup "$node" "$ROOT/app/server.js" >> "$ROOT/ui.log" 2>&1 < /dev/null &
+      echo $! > "$ROOT/ui.pid"
+    )
+    for i in $(seq 1 60); do ui_up && break; sleep 0.25; done
+    ui_up || die "the dashboard didn't start, details in $ROOT/ui.log"
+    log "dashboard started on 127.0.0.1:$UI_PORT"
+  fi
+  token=$(cat "$ROOT/ui.token" 2>/dev/null)
+  /usr/bin/open "http://127.0.0.1:$UI_PORT/connect?t=$token"
+}
+
+case "${1:-}" in
+  status)  shift; cmd_status "$@" ;;
+  colors|colours) cmd_colors ;;
+  add)     shift; cmd_add "$@" ;;
+  remove)  shift; cmd_remove "$@" ;;
+  open)    shift; cmd_open "$@" ;;
+  quit)    shift; cmd_quit "$@" ;;
+  sync)    shift; cmd_sync "$@" ;;
+  install) cmd_install ;;
+  ui)      shift; cmd_ui "$@" ;;
+  ""|help|-h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command \"$1\" (try: claude-rainbow help)" ;;
+esac
