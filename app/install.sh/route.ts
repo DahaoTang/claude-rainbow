@@ -8,7 +8,7 @@ import path from "node:path";
 export async function GET(request: Request) {
   const origin = new URL(request.url).origin;
   const script = await readFile(path.join(process.cwd(), "mac", "install.sh"), "utf8");
-  return new Response(script.replace("__RAINBOW_SITE__", origin), {
+  return new Response(script.replaceAll("__RAINBOW_SITE__", origin), {
     headers: {
       "content-type": "text/x-shellscript; charset=utf-8",
       "cache-control": "no-store",
