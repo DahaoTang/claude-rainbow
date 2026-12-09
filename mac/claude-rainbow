@@ -223,13 +223,39 @@ sync_one() {
   echo "$id: ${did:-up to date}"
 }
 
+# Writes a shortcut app from AppleScript source, unless an identical one is
+# already there. Rebuilding an unchanged shortcut (delete, then create at the
+# same place) makes Spotlight list it twice until it catches up, so it's left
+# alone. The source each shortcut was built from is kept in $ROOT/shortcuts
+# (not inside the shortcut, which is signed) to compare against.
+write_applet() { # path, source text, icon
+  local path="$1" source="$2" icon="$3" dir kept
+  kept="$ROOT/shortcuts/$(basename "$path" .app).applescript"
+  if [ -d "$path" ] && [ -f "$kept" ] && [ "$(cat "$kept")" = "$source" ]; then
+    has_icon "$path" || set_icon "$icon" "$path" || true
+    return 0
+  fi
+  mkdir -p "$APPS"
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/claude-rainbow.XXXXXX") || return 1
+  printf '%s\n' "$source" > "$dir/shortcut.applescript"
+  if ! /usr/bin/osacompile -o "$dir/new.app" "$dir/shortcut.applescript"; then
+    rm -rf "$dir"; return 1
+  fi
+  rm -rf "$path"
+  mv "$dir/new.app" "$path" || { rm -rf "$dir"; return 1; }
+  mkdir -p "$ROOT/shortcuts" && cp "$dir/shortcut.applescript" "$kept"
+  rm -rf "$dir"
+  set_icon "$icon" "$path" || true
+  # Ask Spotlight to read the new shortcut now rather than whenever it gets to it.
+  [ -x /usr/bin/mdimport ] && /usr/bin/mdimport "$path" >/dev/null 2>&1
+  return 0
+}
+
 # The "Claude Rainbow" app in ~/Applications opens the dashboard.
 make_ui_shortcut() {
-  local path="$APPS/Claude Rainbow.app"
-  rm -rf "$path"
-  /usr/bin/osacompile -o "$path" \
-    -e "do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" ui\"" || return 1
-  set_icon "$ICONS/rainbow.png" "$path" || true
+  write_applet "$APPS/Claude Rainbow.app" \
+    "do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" ui\"" \
+    "$ICONS/rainbow.png"
 }
 
 # An account's shortcut. It asks `claude-rainbow launch`, which opens the
@@ -239,28 +265,19 @@ make_ui_shortcut() {
 # you just clicked hand the focus on.) Starting a second copy instead would
 # put two processes on one sign-in folder.
 make_shortcut() { # id name colour
-  local path dir src
+  local path
   path=$(shortcut_of "$1" "$2")
-  mkdir -p "$APPS"
-  rm -rf "$path"
-  dir=$(mktemp -d "${TMPDIR:-/tmp}/claude-rainbow.XXXXXX") || return 1
-  src="$dir/shortcut.applescript"
-  cat > "$src" <<APPLESCRIPT
-use framework "AppKit"
+  write_applet "$path" "use framework \"AppKit\"
 use scripting additions
 
 -- $(basename "$path" .app): bring this account forward if it's open, otherwise open it.
-set pidText to do shell script "/bin/bash " & quoted form of "$SELF" & " launch $1"
-if pidText is not "" then
+set pidText to do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" launch $1\"
+if pidText is not \"\" then
 	set theApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:(pidText as integer)
 	if theApp is not missing value then
 		theApp's activateWithOptions:3
 	end if
-end if
-APPLESCRIPT
-  /usr/bin/osacompile -o "$path" "$src" || { rm -rf "$dir"; return 1; }
-  rm -rf "$dir"
-  set_icon "$ICONS/$3.png" "$path" || true
+end if" "$ICONS/$3.png"
 }
 
 # ---------------------------------------------------------------- commands
@@ -366,6 +383,7 @@ cmd_remove() {
   paths="$(shortcut_of "$id" "$P_NAME")"$'\n'"$ENGINES/$id"
   [ $keep = 1 ] || paths="$paths"$'\n'"$P_DATA"
   reg_remove "$id"
+  rm -f "$ROOT/shortcuts/Claude $P_NAME.applescript"
   log "removed $id (keep data: $keep)"
   while IFS= read -r p; do
     [ -e "$p" ] || continue
