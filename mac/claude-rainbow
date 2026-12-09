@@ -133,8 +133,14 @@ shortcut_of() { echo "$APPS/Claude $1.app"; }
 # ---------------------------------------------------------------- processes
 
 # PID of the main Claude process using a sign-in folder ("" = Work's default).
+# PS_CACHE holds one process list for commands that check several accounts.
+PS_CACHE=""
+process_list() {
+  if [ -n "$PS_CACHE" ]; then printf '%s\n' "$PS_CACHE"; else ps -axww -o pid=,command=; fi
+}
+
 main_pid() {
-  ps -axww -o pid=,command= | awk -v d="$1" '
+  process_list | awk -v d="$1" '
     {
       line = $0 " "
       if (index(line, "/Contents/MacOS/Claude ") == 0 || index(line, "--type=") > 0) next
@@ -216,13 +222,34 @@ make_ui_shortcut() {
   set_icon "$ICONS/rainbow.png" "$path" || true
 }
 
+# An account's shortcut. It asks `claude-rainbow launch`, which opens the
+# account if it's closed, or answers with the pid of the copy that's already
+# running; the shortcut then brings that copy to the front itself. (It does
+# this in the shortcut, not in the command, because macOS only lets the app
+# you just clicked hand the focus on.) Starting a second copy instead would
+# put two processes on one sign-in folder.
 make_shortcut() { # id name colour
-  local path
+  local path dir src
   path=$(shortcut_of "$2")
   mkdir -p "$APPS"
   rm -rf "$path"
-  /usr/bin/osacompile -o "$path" \
-    -e "do shell script \"/bin/bash \" & quoted form of \"$SELF\" & \" open $1\"" || return 1
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/claude-rainbow.XXXXXX") || return 1
+  src="$dir/shortcut.applescript"
+  cat > "$src" <<APPLESCRIPT
+use framework "AppKit"
+use scripting additions
+
+-- Claude $2: bring this account forward if it's open, otherwise open it.
+set pidText to do shell script "/bin/bash " & quoted form of "$SELF" & " launch $1"
+if pidText is not "" then
+	set theApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:(pidText as integer)
+	if theApp is not missing value then
+		theApp's activateWithOptions:3
+	end if
+end if
+APPLESCRIPT
+  /usr/bin/osacompile -o "$path" "$src" || { rm -rf "$dir"; return 1; }
+  rm -rf "$dir"
   set_icon "$ICONS/$3.png" "$path" || true
 }
 
@@ -231,6 +258,7 @@ make_shortcut() { # id name colour
 cmd_status() {
   local json=0 id ids engine main_ver copy_ver pid needs
   [ "$1" = "--json" ] && json=1
+  PS_CACHE=$(ps -axww -o pid=,command=)
   main_ver=$(version "$MAIN")
   ids="work $(reg_ids | tr '\n' ' ')"
   if [ $json = 1 ]; then
@@ -342,20 +370,45 @@ cmd_remove() {
   say "Removed $P_NAME."
 }
 
-cmd_open() {
-  local id="$1" engine
+# For the shortcuts: if the account is open, print its pid and do nothing
+# else; if it's closed, bring its copy up to date and start it (printing
+# nothing). Never starts a second copy of an open account.
+cmd_launch() {
+  local id="$1" pid engine
   [ -d "$LEGACY" ] && migrate_legacy >/dev/null
   load "$id" || die "no account called $id"
+  pid=$(main_pid "$P_DATA")
+  if [ -n "$pid" ]; then
+    echo "$pid"
+    return 0
+  fi
   if [ "$id" = work ]; then
     /usr/bin/open -n -a "$MAIN"
     return 0
   fi
-  running "$P_DATA" || sync_one "$id" >/dev/null
+  sync_one "$id" >/dev/null
   engine=$(engine_of "$id")
   if [ -d "$engine" ]; then
     /usr/bin/open -n "$engine" --args --user-data-dir="$P_DATA"
   else
     /usr/bin/open -n -a "$MAIN" --args --user-data-dir="$P_DATA"
+  fi
+}
+
+# For the dashboard and Terminal: go through the account's shortcut, so an
+# open account is brought to the front rather than started twice.
+cmd_open() {
+  local id="$1" shortcut stamp now
+  load "$id" || die "no account called $id"
+  shortcut=$(shortcut_of "$P_NAME")
+  # A shortcut from an older version calls "open" itself: don't loop.
+  stamp="$ROOT/.opening-$id"
+  now=$(date +%s)
+  if [ -d "$shortcut" ] && [ "$(( now - $(cat "$stamp" 2>/dev/null || echo 0) ))" -gt 3 ]; then
+    echo "$now" > "$stamp"
+    /usr/bin/open "$shortcut"
+  else
+    cmd_launch "$id" >/dev/null
   fi
 }
 
@@ -493,6 +546,7 @@ case "${1:-}" in
   add)     shift; cmd_add "$@" ;;
   remove)  shift; cmd_remove "$@" ;;
   open)    shift; cmd_open "$@" ;;
+  launch)  shift; cmd_launch "$@" ;;
   quit)    shift; cmd_quit "$@" ;;
   sync)    shift; cmd_sync "$@" ;;
   install) cmd_install ;;

@@ -71,7 +71,7 @@ export function Dashboard({ live }: { live: boolean }) {
       .log()
       .then(({ lines }) => setLog(lines.map((l) => ({ t: l.slice(11, 16), text: l.slice(20), bad: false }))))
       .catch(() => {});
-    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), 4000);
+    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), 10000);
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
