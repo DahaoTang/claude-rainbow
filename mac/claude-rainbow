@@ -2,7 +2,8 @@
 # claude-rainbow: run several Claude accounts side by side on one Mac, each
 # with its own colour in the Dock.
 #
-#   Work      the normal Claude app (/Applications/Claude.app), orange
+#   Claude    the normal Claude app (/Applications/Claude.app), orange; its
+#             shortcut is "Claude Default", and its id is "default"
 #   others    each runs from its own copy of Claude with a recoloured icon and
 #             its own sign-in folder; a shortcut "Claude <Name>" in
 #             ~/Applications opens it
@@ -21,6 +22,8 @@
 #                                           the Trash (--no-trash only prints them)
 #   claude-rainbow open <id>                open an account (or bring it forward)
 #   claude-rainbow quit <id>                quit an account
+#   claude-rainbow reset <id>               clear an account's sign-in data
+#                                           (its sign-in folder goes to the Trash)
 #   claude-rainbow sync [<id>] [--icons]    refresh copies that are out of date
 #   claude-rainbow install                  (re)build shortcuts, copies and icons
 #   claude-rainbow ui [stop]                open the dashboard (starts the local
@@ -45,7 +48,7 @@ SELF="$BIN/claude-rainbow"
 UI_PORT=47390
 
 PALETTE="red orange yellow green blue indigo violet"
-WORK_COLOR="orange"
+DEFAULT_COLOR="orange"
 
 # ---------------------------------------------------------------- helpers
 
@@ -95,14 +98,14 @@ in_palette() { case " $PALETTE " in *" $1 "*) return 0 ;; esac; return 1; }
 
 # ---------------------------------------------------------------- registry
 # profiles.tsv: id <TAB> name <TAB> colour <TAB> sign-in folder
-# Work is built in and not stored.
+# The default account (the normal Claude app) is built in and not stored.
 
 reg_ids() { [ -f "$REG" ] && cut -f1 "$REG"; }
 
 # Loads a profile into P_ID P_NAME P_COLOR P_DATA. Fails if unknown.
 load() {
-  if [ "$1" = "work" ]; then
-    P_ID=work; P_NAME=Work; P_COLOR=$WORK_COLOR; P_DATA=""
+  if [ "$1" = "default" ]; then
+    P_ID=default; P_NAME=Claude; P_COLOR=$DEFAULT_COLOR; P_DATA=""
     return 0
   fi
   [ -f "$REG" ] || return 1
@@ -123,16 +126,23 @@ reg_remove() {
 }
 
 color_owner() {
-  [ "$1" = "$WORK_COLOR" ] && { echo work; return; }
+  [ "$1" = "$DEFAULT_COLOR" ] && { echo default; return; }
   [ -f "$REG" ] && awk -F '\t' -v c="$1" '$3 == c { print $1; exit }' "$REG"
 }
 
 engine_of() { echo "$ENGINES/$1/Claude.app"; }
-shortcut_of() { echo "$APPS/Claude $1.app"; }
+# The shortcut for an account: shortcut_of <id> <name>. The default account's is
+# "Claude Default", so there's never a second app named just "Claude".
+shortcut_of() {
+  if [ "$1" = default ]; then echo "$APPS/Claude Default.app"; else echo "$APPS/Claude $2.app"; fi
+}
+
+# Where an account keeps its sign-in, chats and settings.
+data_of() { echo "${P_DATA:-$SUPPORT/Claude}"; }
 
 # ---------------------------------------------------------------- processes
 
-# PID of the main Claude process using a sign-in folder ("" = Work's default).
+# PID of the main Claude process using a sign-in folder ("" = the default one).
 # PS_CACHE holds one process list for commands that check several accounts.
 PS_CACHE=""
 process_list() {
@@ -185,7 +195,7 @@ refresh_engine() {
 sync_one() {
   local id="$1" force="$2" engine main_ver copy_ver did=""
   load "$id" || { echo "$id: no such account"; return 1; }
-  [ "$id" = "work" ] && { echo "work: uses the main Claude app, nothing to sync"; return 0; }
+  [ "$id" = "default" ] && { echo "default: uses the main Claude app, nothing to sync"; return 0; }
   if running "$P_DATA"; then
     echo "$id: open, will sync next time it's opened"
     return 0
@@ -230,7 +240,7 @@ make_ui_shortcut() {
 # put two processes on one sign-in folder.
 make_shortcut() { # id name colour
   local path dir src
-  path=$(shortcut_of "$2")
+  path=$(shortcut_of "$1" "$2")
   mkdir -p "$APPS"
   rm -rf "$path"
   dir=$(mktemp -d "${TMPDIR:-/tmp}/claude-rainbow.XXXXXX") || return 1
@@ -239,7 +249,7 @@ make_shortcut() { # id name colour
 use framework "AppKit"
 use scripting additions
 
--- Claude $2: bring this account forward if it's open, otherwise open it.
+-- $(basename "$path" .app): bring this account forward if it's open, otherwise open it.
 set pidText to do shell script "/bin/bash " & quoted form of "$SELF" & " launch $1"
 if pidText is not "" then
 	set theApp to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:(pidText as integer)
@@ -260,7 +270,7 @@ cmd_status() {
   [ "$1" = "--json" ] && json=1
   PS_CACHE=$(ps -axww -o pid=,command=)
   main_ver=$(version "$MAIN")
-  ids="work $(reg_ids | tr '\n' ' ')"
+  ids="default $(reg_ids | tr '\n' ' ')"
   if [ $json = 1 ]; then
     printf '{"mainVersion":%s,"mainPath":%s,"root":%s,"profiles":[' \
       "$(json_str "$main_ver")" "$(json_str "$MAIN")" "$(json_str "$ROOT")"
@@ -271,7 +281,7 @@ cmd_status() {
   for id in $ids; do
     load "$id" || continue
     pid=$(main_pid "$P_DATA")
-    if [ "$id" = work ]; then
+    if [ "$id" = default ]; then
       engine="$MAIN"; copy_ver="$main_ver"; needs=false
     else
       engine=$(engine_of "$id"); copy_ver=$(version "$engine")
@@ -282,18 +292,18 @@ cmd_status() {
       first=0
       printf '{"id":%s,"name":%s,"color":%s,"dataDir":%s,"builtin":%s,"running":%s,"pid":%s,' \
         "$(json_str "$id")" "$(json_str "$P_NAME")" "$(json_str "$P_COLOR")" \
-        "$(json_str "${P_DATA:-$SUPPORT/Claude}")" \
-        "$([ "$id" = work ] && echo true || echo false)" \
+        "$(json_str "$(data_of)")" \
+        "$([ "$id" = default ] && echo true || echo false)" \
         "$([ -n "$pid" ] && echo true || echo false)" "${pid:-null}"
       printf '"enginePath":%s,"engineVersion":%s,"needsSync":%s,"hasIcon":%s,"shortcut":%s,"hasShortcut":%s}' \
         "$(json_str "$engine")" "$(json_str "$copy_ver")" "$needs" \
-        "$([ "$id" = work ] || has_icon "$engine" && echo true || echo false)" \
-        "$(json_str "$(shortcut_of "$P_NAME")")" \
-        "$([ -d "$(shortcut_of "$P_NAME")" ] && echo true || echo false)"
+        "$([ "$id" = default ] || has_icon "$engine" && echo true || echo false)" \
+        "$(json_str "$(shortcut_of "$id" "$P_NAME")")" \
+        "$([ -d "$(shortcut_of "$id" "$P_NAME")" ] && echo true || echo false)"
     else
       printf '%-12s %-14s %-8s %-8s %s\n' "$id" "$P_NAME" "$P_COLOR" \
         "$([ -n "$pid" ] && echo open || echo closed)" \
-        "$([ "$id" = work ] && echo "main app $main_ver" || { [ "$copy_ver" = 0 ] && echo "made on next open" || { [ "$needs" = true ] && echo "needs sync ($copy_ver)" || echo "$copy_ver"; }; })"
+        "$([ "$id" = default ] && echo "main app $main_ver" || { [ "$copy_ver" = 0 ] && echo "made on next open" || { [ "$needs" = true ] && echo "needs sync ($copy_ver)" || echo "$copy_ver"; }; })"
     fi
   done
   if [ $json = 1 ]; then
@@ -323,7 +333,7 @@ cmd_add() {
   echo "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 -]{0,19}$' \
     || die "names can use letters, numbers, spaces and hyphens (up to 20 characters)"
   id=$(echo "$name" | tr 'A-Z ' 'a-z-')
-  case "$id" in work|rainbow) die "\"$name\" is reserved, pick another name" ;; esac
+  case "$id" in default|claude|rainbow) die "\"$name\" is reserved, pick another name" ;; esac
   load "$id" && die "there's already an account called $name"
   in_palette "$color" || die "colour must be one of: $PALETTE"
   [ -z "$(color_owner "$color")" ] || die "$color is already used by $(color_owner "$color")"
@@ -350,10 +360,10 @@ cmd_remove() {
     case "$a" in --keep-data) keep=1 ;; --no-trash) notrash=1 ;; esac
   done
   [ -n "$id" ] || die "usage: claude-rainbow remove <id> [--keep-data] [--no-trash]"
-  [ "$id" = work ] && die "Work is the main Claude app and can't be removed"
+  [ "$id" = default ] && die "Claude is the main Claude app and can't be removed"
   load "$id" || die "no account called $id"
   running "$P_DATA" && die "$P_NAME is open, quit it first"
-  paths="$(shortcut_of "$P_NAME")"$'\n'"$ENGINES/$id"
+  paths="$(shortcut_of "$id" "$P_NAME")"$'\n'"$ENGINES/$id"
   [ $keep = 1 ] || paths="$paths"$'\n'"$P_DATA"
   reg_remove "$id"
   log "removed $id (keep data: $keep)"
@@ -382,7 +392,7 @@ cmd_launch() {
     echo "$pid"
     return 0
   fi
-  if [ "$id" = work ]; then
+  if [ "$id" = default ]; then
     /usr/bin/open -n -a "$MAIN"
     return 0
   fi
@@ -397,10 +407,32 @@ cmd_launch() {
 
 # For the dashboard and Terminal: go through the account's shortcut, so an
 # open account is brought to the front rather than started twice.
+# Clear an account's sign-in data: its sign-in folder (chats, settings, local
+# connectors) goes to the Trash, so the account opens signed out. The account
+# must be closed. --no-trash only prints the folder, for callers that trash it
+# themselves.
+cmd_reset() {
+  local id="$1" data aside
+  load "$id" || die "no account called $id"
+  running "$P_DATA" && die "$P_NAME is open, quit it first"
+  data=$(data_of)
+  [ -d "$data" ] || { say "$P_NAME has no sign-in data to clear."; return 0; }
+  log "$id: clearing sign-in data ($data)"
+  if [ "${2:-}" = --no-trash ]; then
+    printf 'TRASH\t%s\n' "$data"
+  elif trash "$data"; then
+    say "Moved $P_NAME's sign-in folder to the Trash. It opens signed out next time."
+  else
+    aside="$data.cleared-$(date +%Y%m%d-%H%M%S)"
+    mv "$data" "$aside" || die "couldn't move $data"
+    say "Moved $P_NAME's sign-in folder aside to $aside (the Trash wasn't available). Delete it when you're sure."
+  fi
+}
+
 cmd_open() {
   local id="$1" shortcut stamp now
   load "$id" || die "no account called $id"
-  shortcut=$(shortcut_of "$P_NAME")
+  shortcut=$(shortcut_of "$id" "$P_NAME")
   # A shortcut from an older version calls "open" itself: don't loop.
   stamp="$ROOT/.opening-$id"
   now=$(date +%s)
@@ -466,7 +498,11 @@ cmd_install() {
   if [ -f "$ROOT/app/server.js" ]; then
     make_ui_shortcut || say "couldn't create the Claude Rainbow shortcut"
   fi
-  make_shortcut work Work "$WORK_COLOR" || die "couldn't create the Claude Work shortcut"
+  # Before 0.2 the default account was called Work: retire its old shortcut.
+  if [ -f "$APPS/Claude Work.app/Contents/Resources/Scripts/main.scpt" ] && ! load work; then
+    rm -rf "$APPS/Claude Work.app"
+  fi
+  make_shortcut default Claude "$DEFAULT_COLOR" || die "couldn't create the Claude Default shortcut"
   for id in $(reg_ids); do
     load "$id" && make_shortcut "$id" "$P_NAME" "$P_COLOR" || say "$id: couldn't create its shortcut"
   done
@@ -547,10 +583,11 @@ case "${1:-}" in
   remove)  shift; cmd_remove "$@" ;;
   open)    shift; cmd_open "$@" ;;
   launch)  shift; cmd_launch "$@" ;;
+  reset)   shift; cmd_reset "$@" ;;
   quit)    shift; cmd_quit "$@" ;;
   sync)    shift; cmd_sync "$@" ;;
   install) cmd_install ;;
   ui)      shift; cmd_ui "$@" ;;
-  ""|help|-h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|help|-h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command \"$1\" (try: claude-rainbow help)" ;;
 esac

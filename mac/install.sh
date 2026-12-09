@@ -8,7 +8,7 @@
 #   app/    the dashboard, which runs on this Mac at http://127.0.0.1:47390
 #   icons/  seven coloured icons made from your Claude app's own icon
 # and adds shortcuts to ~/Applications: Claude Rainbow (the dashboard),
-# Claude Work, and one per account.
+# Claude Default (your usual Claude), and one per account.
 #
 # Run it again at any time to update. Accounts and sign-ins are kept.
 # Needs macOS, Claude in /Applications, and Node.js 20.9 or newer.
@@ -113,4 +113,4 @@ rm -rf "$HOME/Applications/Claude Personal Setup"
 say ""
 say "Claude Rainbow is installed. Opening the dashboard..."
 /bin/bash "$ROOT/bin/claude-rainbow" ui || say "Open it any time from Applications > Claude Rainbow."
-say "Open an account with Spotlight: Cmd+Space, then \"Claude Work\", \"Claude Personal\", ..."
+say "Open an account with Spotlight: Cmd+Space, then \"Claude Default\", \"Claude Personal\", ..."

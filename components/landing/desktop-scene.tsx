@@ -7,7 +7,7 @@ import { DEMO_STATUS } from "@/lib/demo";
 import { colorOf, type ColorId } from "@/lib/palette";
 
 const WINDOWS = [
-  { name: "Work", color: "orange" as ColorId, lines: ["Quarterly report outline", "Draft the methods section"] },
+  { name: "", color: "orange" as ColorId, lines: ["Quarterly report outline", "Draft the methods section"] },
   { name: "Personal", color: "blue" as ColorId, lines: ["Plan a weekend in Kyoto", "Sourdough timings"] },
 ];
 
@@ -27,7 +27,7 @@ export function DesktopScene() {
                 <span className="size-2.5 rounded-full bg-[#28c840]" />
                 <span className="ml-2 flex items-center gap-1.5 text-[13px] font-semibold">
                   <span className="size-3 rounded-[4px]" style={{ background: hex }} />
-                  Claude · {w.name}
+                  {w.name ? `Claude · ${w.name}` : "Claude"}
                 </span>
               </div>
               <div className="grid grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">

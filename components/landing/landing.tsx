@@ -34,9 +34,9 @@ const FACTS = [
 
 const CAVEATS = [
   "Claude Rainbow is a personal tool. It isn't made or supported by Anthropic, and a Claude update could change how it behaves.",
-  "Each colour needs its own Claude login. Work stays the normal Claude app.",
+  "Each colour needs its own Claude login. Your usual Claude app stays exactly as it is, in orange.",
   "The first time it sets an icon, macOS may ask you to allow it under Privacy & Security > App Management.",
-  "If a copy restarts itself to install an update, it can come back as your Work account. Quit it and open the account from its shortcut again.",
+  "If a copy restarts itself to install an update, it can come back signed in as your usual Claude account. Quit it and open the account from its shortcut again.",
 ];
 
 export function Landing() {

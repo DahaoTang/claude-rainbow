@@ -25,7 +25,7 @@ export const api = {
   log: () => call<{ lines: string[] }>("/api/log"),
   add: (name: string, color: ColorId) =>
     call<CliResult>("/api/accounts", { method: "POST", body: JSON.stringify({ name, color }) }),
-  act: (id: string, action: "open" | "quit" | "sync") =>
+  act: (id: string, action: "open" | "quit" | "sync" | "reset") =>
     call<CliResult>(`/api/accounts/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
   remove: (id: string, keepData: boolean) =>
     call<CliResult>(`/api/accounts/${encodeURIComponent(id)}${keepData ? "?keepData=1" : ""}`, { method: "DELETE" }),

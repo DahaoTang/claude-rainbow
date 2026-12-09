@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderOpen, Loader2, Play, Power, RefreshCw, Trash2 } from "lucide-react";
+import { Eraser, FolderOpen, Loader2, Play, Power, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -37,6 +37,7 @@ type Props = {
   onQuit: (a: Account) => void;
   onSync: (a: Account) => void;
   onRemove: (a: Account, keepData: boolean) => void;
+  onReset: (a: Account) => void;
   onAdd: (name: string, color: ColorId) => Promise<boolean>;
   onReveal?: (path: string) => void;
 };
@@ -56,7 +57,7 @@ export function AccountPanel(props: Props) {
   );
 }
 
-function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, onRemove, onReveal }: Props & { account: Account }) {
+function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, onRemove, onReset, onReveal }: Props & { account: Account }) {
   const [keepData, setKeepData] = useState(true);
   const c = colorOf(color);
   const working = busy !== null;
@@ -96,7 +97,7 @@ function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, on
         </dd>
         <dt className="text-muted-foreground">Shortcut</dt>
         <dd>
-          Claude {account.name}, in Applications and Spotlight
+          {account.builtin ? "Claude Default" : `Claude ${account.name}`}, in Applications and Spotlight
           {onReveal && (
             <button className="ml-2 font-semibold text-[var(--accent-c)] hover:underline" onClick={() => onReveal(account.shortcut)}>
               Show
@@ -121,6 +122,32 @@ function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, on
             Quit
           </Button>
         )}
+        <AlertDialog>
+          <AlertDialogTrigger
+            render={<Button size="lg" variant="outline" className="h-10 px-4" disabled={working || account.running} />}
+          >
+            {spin("reset") ?? <Eraser />}
+            Clear sign-in data…
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Clear {account.name}’s sign-in data?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Its sign-in folder goes to the Trash: the login, local chat history, settings and any local connectors
+                or extensions you set up in {account.builtin ? "your usual Claude app" : "this account"}. It opens signed
+                out next time. Chats saved to your Claude account aren’t touched, and you can put the folder back from
+                the Trash.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <p className="rounded-md bg-muted px-3 py-2 font-mono text-[13px] break-all">{account.dataDir}</p>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={() => onReset(account)}>
+                Move to Trash
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {!account.builtin && (
           <>
             <Button
@@ -167,9 +194,11 @@ function Details({ account, color, mainVersion, busy, onOpen, onQuit, onSync, on
 
       <p className="mt-3 text-sm text-muted-foreground">
         {account.builtin
-          ? "Work is the normal Claude app: it updates itself and can’t be removed here."
+          ? account.running
+            ? "Your usual Claude app. Quit it to clear its sign-in data."
+            : "Your usual Claude app: it updates itself and can’t be removed here."
           : account.running
-            ? "Quit it to sync or remove it."
+            ? "Quit it to sync, clear or remove it."
             : "Opening it refreshes its copy first if Claude has updated."}
       </p>
       {account.builtin ? null : <FolderHint />}
@@ -195,7 +224,7 @@ function AddForm({ color, busy, takenNames, onAdd }: Props) {
     e.preventDefault();
     const n = name.trim();
     if (!NAME_PATTERN.test(n)) return setError("Use letters, numbers, spaces or hyphens, up to 20 characters.");
-    if (n.toLowerCase() === "work" || takenNames.some((t) => t.toLowerCase() === n.toLowerCase())) {
+    if (["claude", "default", "rainbow"].includes(n.toLowerCase()) || takenNames.some((t) => t.toLowerCase() === n.toLowerCase())) {
       return setError(`There’s already an account called ${n}.`);
     }
     setError("");

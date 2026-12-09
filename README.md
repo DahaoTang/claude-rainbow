@@ -38,9 +38,9 @@ profiles.tsv         id, name, colour, sign-in folder
 ```
 
 Shortcuts in `~/Applications`: **Claude Rainbow** (opens the dashboard),
-**Claude Work** (the normal app) and **Claude &lt;Name&gt;** per account.
+**Claude Default** (the normal app, shown as "Claude") and **Claude &lt;Name&gt;** per account.
 
-Each account other than Work runs from its own clone of `/Applications/Claude.app`
+Each account other than the default one runs from its own clone of `/Applications/Claude.app`
 with `--user-data-dir` pointing at `~/Library/Application Support/Claude-<Name>`.
 Opening an account refreshes its clone first if Claude has updated, and puts its
 icon back if an update removed it.
@@ -51,6 +51,7 @@ icon back if an update removed it.
 claude-rainbow status [--json]
 claude-rainbow add <Name> <colour>        # red orange yellow green blue indigo violet
 claude-rainbow open|quit|sync <id>
+claude-rainbow reset <id>                 # clear sign-in data (folder to the Trash)
 claude-rainbow remove <id> [--keep-data]  # files go to the Trash
 claude-rainbow sync [--icons]
 claude-rainbow install                    # rebuild shortcuts, copies and icons

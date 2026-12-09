@@ -7,7 +7,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const refused = guard(request);
   if (refused) return refused;
   const { id } = await params;
-  if (!ID.test(id) || id === "work") {
+  if (!ID.test(id) || id === "default") {
     return Response.json({ ok: false, stdout: "", stderr: "That account can't be removed." }, { status: 400 });
   }
   const keep = new URL(request.url).searchParams.get("keepData") === "1";

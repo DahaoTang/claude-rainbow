@@ -132,6 +132,10 @@ export function Dashboard({ live }: { live: boolean }) {
         patch(a.id, { needsSync: false, engineVersion: status.mainVersion });
         return `${a.name}: updated to ${status.mainVersion}`;
       }),
+    onReset: (a: Account) =>
+      run(`reset:${a.id}`, `Clearing ${a.name}’s sign-in data`, () => api.act(a.id, "reset"), () => {
+        return `Moved ${a.name}’s sign-in folder to the Trash. It opens signed out next time.`;
+      }),
     onRemove: (a: Account, keepData: boolean) =>
       run(`remove:${a.id}`, `Removing ${a.name}`, () => api.remove(a.id, keepData), () => {
         setStatus((s) => ({ ...s, profiles: s.profiles.filter((p) => p.id !== a.id), free: [...s.free, a.color] }));

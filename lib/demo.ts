@@ -7,10 +7,10 @@ export const DEMO_STATUS: Status = {
   root: "~/Library/Application Support/Claude Rainbow.noindex",
   profiles: [
     {
-      id: "work", name: "Work", color: "orange", builtin: true, running: true, pid: 812,
+      id: "default", name: "Claude", color: "orange", builtin: true, running: true, pid: 812,
       dataDir: "~/Library/Application Support/Claude", enginePath: "/Applications/Claude.app",
       engineVersion: "18.35363.2", needsSync: false, hasIcon: true,
-      shortcut: "~/Applications/Claude Work.app", hasShortcut: true,
+      shortcut: "~/Applications/Claude Default.app", hasShortcut: true,
     },
     {
       id: "personal", name: "Personal", color: "blue", builtin: false, running: true, pid: 1204,
