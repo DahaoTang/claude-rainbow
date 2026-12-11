@@ -98,7 +98,10 @@ again to update; accounts and sign-ins are kept.
 ## Credits and legal
 
 Developed by [Dahao Tang](https://dahaotang.com/). © 2026 Dahao Tang.
-No open-source licence has been chosen yet, so all rights are reserved.
+Released under the [MIT License](LICENSE): you may use, copy, change and
+share it, as long as the copyright and licence notice stay with it. The
+components in `components/ui` come from [shadcn/ui](https://ui.shadcn.com/),
+also MIT-licensed.
 
 Claude Rainbow is an independent project. It is not affiliated with, endorsed
 by or sponsored by Anthropic. "Claude" is a trademark of Anthropic, PBC.

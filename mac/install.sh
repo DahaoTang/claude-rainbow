@@ -77,6 +77,7 @@ rm -rf "$ROOT/bin/node_modules" && cp -R "$B/mac/node_modules" "$ROOT/bin/node_m
 chmod +x "$ROOT/bin/claude-rainbow"
 printf '%s\n' "$NODE" > "$ROOT/node-path"
 [ -f "$B/VERSION" ] && cp "$B/VERSION" "$ROOT/VERSION"
+[ -f "$B/LICENSE" ] && cp "$B/LICENSE" "$ROOT/LICENSE"
 
 # ---- icons, made from the icon of the Claude app on this Mac
 base_icon() { # out

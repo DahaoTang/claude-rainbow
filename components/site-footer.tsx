@@ -1,5 +1,5 @@
 import { RainbowMark } from "@/components/rainbow-mark";
-import { AUTHOR, IS_LOCAL, VERSION, WRITEUP_URL } from "@/lib/config";
+import { AUTHOR, IS_LOCAL, LICENSE_URL, REPO_URL, VERSION, WRITEUP_URL } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
 const YEAR = 2026;
@@ -29,6 +29,9 @@ export function SiteFooter({ width, children }: { width: string; children?: Reac
           <a href={WRITEUP_URL} {...external} className="underline-offset-4 hover:text-foreground hover:underline">
             How it was built
           </a>
+          <a href={REPO_URL} {...external} className="underline-offset-4 hover:text-foreground hover:underline">
+            Source code
+          </a>
           {children && <div className="ml-auto flex items-center gap-2">{children}</div>}
         </div>
         <p className="mt-3 max-w-[78em] text-xs leading-relaxed">
@@ -38,7 +41,11 @@ export function SiteFooter({ width, children }: { width: string; children?: Reac
           {IS_LOCAL
             ? "This dashboard runs only on this Mac and sends nothing anywhere."
             : "This site uses no analytics and no tracking cookies."}{" "}
-          © {YEAR} {AUTHOR.name}.
+          © {YEAR} {AUTHOR.name}. Released under the{" "}
+          <a href={LICENSE_URL} {...external} className="underline underline-offset-4 hover:text-foreground">
+            MIT License
+          </a>
+          .
         </p>
       </div>
     </footer>

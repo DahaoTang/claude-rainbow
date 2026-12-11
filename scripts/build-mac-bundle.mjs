@@ -52,6 +52,8 @@ for (const f of ["claude-rainbow", "seticon.js", "make-icons.mjs", "install.sh"]
 }
 cpSync(path.join(root, "node_modules", "pngjs"), path.join(mac, "node_modules", "pngjs"), { recursive: true });
 writeFileSync(path.join(stage, "VERSION"), `${version}\n`);
+// The MIT License asks for its notice to go with every copy.
+cpSync(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
 
 mkdirSync(outDir, { recursive: true });
 run("tar", ["-czf", path.join(outDir, "claude-rainbow-mac.tar.gz"), "-C", path.join(root, "build"), "claude-rainbow"], {

@@ -18,3 +18,7 @@ export const AUTHOR = { name: "Dahao Tang", url: "https://dahaotang.com/" };
 
 /** The write-up of how Claude Rainbow works and how it was built. */
 export const WRITEUP_URL = "https://dahaotang.com/claude-rainbow/";
+
+/** The source code, and the MIT License it's released under. */
+export const REPO_URL = "https://github.com/DahaoTang/claude-rainbow";
+export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
